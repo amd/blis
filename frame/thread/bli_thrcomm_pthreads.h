@@ -5,6 +5,7 @@
    libraries.
 
    Copyright (C) 2014, The University of Texas at Austin
+   Copyright (C) 2026, Advanced Micro Devices, Inc. All rights reserved.
 
    Redistribution and use in source and binary forms, with or without
    modification, are permitted provided that the following conditions are
@@ -60,6 +61,8 @@ struct thrcomm_s
 	// redefining barrier_sense as a gint_t.
 	//volatile gint_t  barrier_sense;
 	gint_t barrier_sense;
+	// Separate the barrier fields onto different cache lines to avoid false sharing.
+	char   barrier_padding[64 - sizeof( gint_t )];
 	dim_t  barrier_threads_arrived;
 };
 #endif
@@ -69,4 +72,3 @@ typedef struct thrcomm_s thrcomm_t;
 #endif
 
 #endif
-
