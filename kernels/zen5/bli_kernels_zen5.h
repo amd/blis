@@ -34,8 +34,13 @@
 
 #include "bli_gemm_tiny_zen5.h"
 
+// SCOPYV kernel
+COPYV_KER_PROT( float,    s, copyv_zen5_asm )
+COPYV_KER_PROT( float,    s, copyv_zen5_rep_asm )
+
 // DCOPYV kernel
 COPYV_KER_PROT( double,   d, copyv_zen5_asm )
+COPYV_KER_PROT( double,   d, copyv_zen5_rep_asm )
 
 // Dgemm sup RV kernels
 GEMMSUP_KER_PROT( double,  d, gemmsup_cv_zen5_asm_24x8m)

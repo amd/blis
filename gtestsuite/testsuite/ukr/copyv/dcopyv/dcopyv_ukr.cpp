@@ -258,17 +258,22 @@ INSTANTIATE_TEST_SUITE_P(
 
 #if defined(BLIS_KERNELS_ZEN5) && defined(GTEST_AVX512)
 /*
-    Unit testing for functionality of bli_dcopyv_zen4_asm kernel.
+    Unit testing for functionality of bli_dcopyv_zen5_asm kernel.
     The code structure for bli_dcopyv_zen5_asm( ... ) is as follows :
-    For unit strides :
-        Main loop    :  In blocks of 128 -->   L128
-        Fringe loops :  In blocks of 64  -->   L64
-                        In blocks of 32  -->   L32
-                        In blocks of 16  -->   L16
-                        In blocks of 8   -->   L8
-                        Element-wise loop -->  LScalar
+    For n <= 3368 : bli_dcopyv_zen4_asm( ... )
+        For unit strides :
+            Main loop    :  In blocks of 128 -->   L128
+            Fringe loops :  In blocks of 64  -->   L64
+                            In blocks of 32  -->   L32
+                            In blocks of 16  -->   L16
+                            In blocks of 8   -->   L8
+                            Element-wise loop -->  LScalar
 
-    For non-unit strides : A single loop, to process element wise.
+        For non-unit strides : A single loop, to process element wise.
+
+    For n > 3368 : bli_dcopyv_zen5_rep_asm( ... )
+        For unit strides     : A single rep movsb over n*8 bytes.
+        For non-unit strides : A single loop, to process element wise.
 */
 // Unit testing with Unit Strides(US), across all loops.
 #ifdef K_bli_dcopyv_zen5_asm
@@ -291,7 +296,12 @@ INSTANTIATE_TEST_SUITE_P(
                               gtint_t(736),           // 5*L128 + L64 + L32
                               gtint_t(752),           // 5*L128 + L64 + L32 + L16
                               gtint_t(760),           // 5*L128 + L64 + L32 + L16 + L8
-                              gtint_t(767)),          // 5*L128 + L64 + L32 + L16 + L8 + 7(LScalar)
+                              gtint_t(767),           // 5*L128 + L64 + L32 + L16 + L8 + 7(LScalar)
+                              // Testing the rep movsb path
+                              gtint_t(3368),          // largest size on the vector path
+                              gtint_t(3369),          // smallest size on the rep path
+                              gtint_t(4103),
+                              gtint_t(100003)),
             ::testing::Values(gtint_t(1)),            // stride size for x
             ::testing::Values(gtint_t(1)),            // stride size for y
             ::testing::Values(false, true)            // is_memory_test
@@ -308,7 +318,9 @@ INSTANTIATE_TEST_SUITE_P(
         ::testing::Combine(
             ::testing::Values(K_bli_dcopyv_zen5_asm),
             ::testing::Values('n'),                      // conjugate parameter, 'n' for dcopyv
-            ::testing::Values(gtint_t(25), gtint_t(37)), // size of the vector
+            ::testing::Values(gtint_t(25), gtint_t(37),  // Testing the Zen4 scalar path
+                              // Testing the Zen5 rep kernel's scalar fallback
+                              gtint_t(3369), gtint_t(4103)),
             ::testing::Values(gtint_t(5)),               // stride size for x
             ::testing::Values(gtint_t(3)),               // stride size for y
             ::testing::Values(false, true)               // is_memory_test

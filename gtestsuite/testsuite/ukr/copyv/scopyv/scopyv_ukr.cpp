@@ -198,3 +198,79 @@ INSTANTIATE_TEST_SUITE_P(
     );
 #endif
 #endif
+
+#if defined(BLIS_KERNELS_ZEN5) && defined(GTEST_AVX512)
+/*
+    Unit testing for functionality of bli_scopyv_zen5_asm kernel.
+    The code structure for bli_scopyv_zen5_asm( ... ) is as follows :
+    For n <= 6736 : bli_scopyv_zen4_asm( ... )
+        For unit strides :
+            Main loop    :  In blocks of 512 -->   L512
+            Fringe loops :  In blocks of 256 -->   L256
+                            In blocks of 128 -->   L128
+                            In blocks of 64  -->   L64
+                            In blocks of 32  -->   L32
+                            In blocks of 16  -->   L16
+                            Element-wise loop --> LScalar
+
+        For non-unit strides : A single loop, to process element wise.
+
+    For n > 6736 : bli_scopyv_zen5_rep_asm( ... )
+        For unit strides     : A single rep movsb over n*4 bytes.
+        For non-unit strides : A single loop, to process element wise.
+*/
+// Unit testing with Unit Strides(US), across all loops.
+#ifdef K_bli_scopyv_zen5_asm
+INSTANTIATE_TEST_SUITE_P(
+        bli_scopyv_zen5_asm_unitStrides,
+        scopyvGeneric,
+        ::testing::Combine(
+            ::testing::Values(K_bli_scopyv_zen5_asm),
+            ::testing::Values('n'),                   // conjugate parameter, 'n' for scopyv
+            ::testing::Values(// Testing the loops standalone
+                              gtint_t(512),           // size n, for L512
+                              gtint_t(256),           // L256
+                              gtint_t(128),           // L128
+                              gtint_t(64),            // L64
+                              gtint_t(32),            // L32
+                              gtint_t(16),            // L16
+                              gtint_t(15),            // LScalar
+                              // Testing the loops with combinations
+                              gtint_t(2560),          // 5*L512
+                              gtint_t(2816),          // 5*L512 + L256
+                              gtint_t(2944),          // 5*L512 + L256 + L128
+                              gtint_t(3008),          // 5*L512 + L256 + L128 + L64
+                              gtint_t(3040),          // 5*L512 + L256 + L128 + L64 + L32
+                              gtint_t(3056),          // 5*L512 + L256 + L128 + L64 + L32 + L16
+                              gtint_t(3071),          // 5*L512 + L256 + L128 + L64 + L32 + L16 + 15(LScalar)
+                              // Testing the rep movsb path
+                              gtint_t(6736),          // largest size on the vector path
+                              gtint_t(6737),          // smallest size on the rep path
+                              gtint_t(8199),
+                              gtint_t(100003)),
+            ::testing::Values(gtint_t(1)),            // stride size for x
+            ::testing::Values(gtint_t(1)),            // stride size for y
+            ::testing::Values(false, true)            // is_memory_test
+        ),
+        ::copyvUKRPrint<scopyv_ker_ft>()
+    );
+#endif
+
+// Unit testing with Non-Unit Strides(US), across all loops.
+#ifdef K_bli_scopyv_zen5_asm
+INSTANTIATE_TEST_SUITE_P(
+        bli_scopyv_zen5_asm_nonUnitStrides,
+        scopyvGeneric,
+        ::testing::Combine(
+            ::testing::Values(K_bli_scopyv_zen5_asm),
+            ::testing::Values('n'),                      // conjugate parameter, 'n' for scopyv
+            ::testing::Values(gtint_t(25), gtint_t(37),  // size of the vector
+                              gtint_t(6737), gtint_t(8199)),
+            ::testing::Values(gtint_t(5)),               // stride size for x
+            ::testing::Values(gtint_t(3)),               // stride size for y
+            ::testing::Values(false, true)               // is_memory_test
+        ),
+        ::copyvUKRPrint<scopyv_ker_ft>()
+    );
+#endif
+#endif

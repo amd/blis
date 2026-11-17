@@ -203,7 +203,7 @@ void bli_cntx_init_zen5( cntx_t* cntx )
 	  BLIS_SWAPV_KER,  BLIS_DOUBLE,   bli_dswapv_zen_int_8,
 
 	  // copyv
-	  BLIS_COPYV_KER,  BLIS_FLOAT,    bli_scopyv_zen4_asm,
+	  BLIS_COPYV_KER,  BLIS_FLOAT,    bli_scopyv_zen5_asm,
 	  BLIS_COPYV_KER,  BLIS_DOUBLE,   bli_dcopyv_zen5_asm,
 	  BLIS_COPYV_KER,  BLIS_DCOMPLEX, bli_zcopyv_zen4_asm,
 

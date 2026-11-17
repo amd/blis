@@ -182,6 +182,10 @@ void scopy_blis_impl
 	{
 		case BLIS_ARCH_ZEN6:
 		case BLIS_ARCH_ZEN5:
+#if defined(BLIS_KERNELS_ZEN5)
+			copyv_ker_ptr = bli_scopyv_zen5_asm;
+			break;
+#endif
 		case BLIS_ARCH_ZEN4:
 #if defined(BLIS_KERNELS_ZEN4)
 			copyv_ker_ptr = bli_scopyv_zen4_asm;
