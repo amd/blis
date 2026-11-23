@@ -2509,6 +2509,60 @@ void bli_nthreads_optimum(
 }
 
 #ifdef AOCL_DYNAMIC
+
+// -----------------------------------------------------------------------------
+// Cache-residency gate for the serial/level-0 L1 vector thread heuristic.
+//
+// Background: commit e37e283c5 ("Ramp AOCL_DYNAMIC L1 threads for large
+// memory-bound vectors") retuned the Zen4/5/6 d?copyv/d?axpyv/d?scalv curves so
+// that every mid/large size ramps toward the full socket-local team (8->16->
+// 32->-1) instead of flat-lining at 8. That is correct for *cold-DRAM
+// streaming*, where a serial storm of large vectors touches a fresh buffer each
+// call (e.g. a cold-stream workload: ~9k d{copy,axpy,scal}v of
+// n=1,296,000 issued from the master; capping at 8 threads leaves ~88/96
+// workers spinning at the fork/join barrier -> ~35% regression vs MKL).
+//
+// But the same ramp *over-threads* workloads that re-issue the SAME mid-size
+// buffers serially from the master, where the operand vectors stay hot in a
+// single CCD's 32 MB L3 (e.g. a solver re-issuing the same mid-size
+// copies, n ~ 0.5M-1.2M). These copies stay L3-resident in one CCD under serial
+// reuse (served from cache, not DRAM) and gain no speedup from extra threads,
+// yet the ramp forks a socket-wide team per call.
+// Confirmed in the live solve (KMP_AFFINITY=verbose): the team binds 1:1 across
+// cores (no oversubscription), and forcing a wider scatter spread only regresses
+// the solve (1376 s) -- the extra CCDs/sockets add cross-CCD fork/join +
+// join-barrier synchronization with no arithmetic gain. The cost is wall-clock
+// synchronization, not throughput: ramped-vs-capped runs show equal aggregate
+// cycles and equal remote cache-fills. Capping to one CCD (8 threads) recovers
+// ~46-62 s (~4-6%) of the solve; no per-call microsecond figure is claimed.
+//
+// The true discriminator is buffer *reuse/residency*, which a single call's
+// n_elem cannot express. We approximate it by the per-operand working-set
+// footprint: while one operand vector stays comfortably resident in one Zen4
+// CCD's LLC we keep the pre-e37e283c5 1-CCD (8-thread) choice; once it spills
+// to DRAM we fall back to the e37e283c5 ramp (full team).
+//
+// Threshold: one Zen4 CCD has 32 MB of shared L3. We gate on a single operand
+// vector exceeding ~10 MB (~1/3 of the CCD L3 -- leaving headroom for the other
+// operand(s) plus unrelated hot data). For double (8 B/elem) that is a knee of
+// ~1.25M elements, which cleanly separates a resident 9.63 MB/vec copy
+// (1,203,525 doubles -> keep 8) from a cold 10.37 MB/vec copy
+// (1,296,000 doubles, DRAM -> ramp). Small sizes are unchanged, so tiny
+// vectors still run serial.
+//
+// TODO(pre-6.0): extend this byte-scaled residency gate to the Zen5/Zen6 cases
+// and to the complex z?axpyv/z?scalv (zaxpyv/zdscalv) variants -- those still
+// carry e37e283c5's raw-element ramp. The per-SKU LLC-per-CCD size and the
+// 16 B/elem complex footprint must be folded into BLI_L1_LLC_RESIDENT_BYTES /
+// the bytes_per_elem argument before shipping.
+#define BLI_L1_LLC_RESIDENT_BYTES  10000000  // ~10 MB per-vector L3 budget (1 CCD)
+
+// Returns true if one operand vector of n_elem elements (bytes_per_elem bytes
+// each) is small enough to stay resident in one CCD's LLC under serial reuse.
+#define BLI_L1_VEC_FITS_LLC( n_elem, bytes_per_elem ) \
+    ( (size_t)(n_elem) * (size_t)(bytes_per_elem) <= (size_t)BLI_L1_LLC_RESIDENT_BYTES )
+// -----------------------------------------------------------------------------
+
 // Calculates the optimum number of threads along with the factorization
 // (ic, jc) using m, n, k dimensions. This function modifies only the local
 // copy of rntm with optimum threads. Since tl_rntm remains unchanged the
@@ -2641,7 +2695,7 @@ BLIS_INLINE void aocl_dscalv_dynamic
 			else
 				// Large memory-bandwidth-bound scal: ramp to the full team
 				// instead of capping at 8 up to ~4.5M elements. Mirrors the
-				// COMSOL-validated Zen4 double curve; Zen5/6 knees pending a
+				// measured Zen4 double curve; Zen5/6 knees pending a
 				// per-SKU sweep. -1 => use all available threads.
 				*nt_ideal = -1;
 
@@ -2656,16 +2710,19 @@ BLIS_INLINE void aocl_dscalv_dynamic
 				*nt_ideal = 4;
 			else if ( n_elem <= 300000 )
 				*nt_ideal = 8;
-			else if ( n_elem <= 600000 )
-				*nt_ideal = 16;
-			else if ( n_elem <= 1000000 )
-				*nt_ideal = 32;
+			// Residency-aware gate (see BLI_L1_VEC_FITS_LLC above): keep the
+			// 1-CCD (8-thread) choice while one operand vector stays L3-resident
+			// under serial reuse (reused 0.3-1.2M buffers); only ramp to
+			// the full team once it spills to DRAM (cold ~1.3M streaming vectors).
+			// dscalv touches one vector (8 B/elem for double).
+			else if ( BLI_L1_VEC_FITS_LLC( n_elem, 8 ) )
+				*nt_ideal = 8;
 			else
-				// Large memory-bandwidth-bound scal: ramp to the full
-				// team size requested by the runtime instead of capping at 8. The 8-thread
-				// cap left ~88/96 OpenMP workers idle at the fork barrier for
-				// COMSOL-style workloads issuing ~1.3M-element L1 ops from the
-				// master. -1 => use all available threads.
+				// Large cold-DRAM scal: ramp to the full socket-local team
+				// (e37e283c5 intent). The 8-thread cap left ~88/96 OpenMP
+				// workers idle at the fork barrier for serial master-issued L1 workloads
+				// issuing ~1.3M-element cold L1 ops from the master.
+				// -1 => use all available threads.
 				*nt_ideal = -1;
 
 			break;
@@ -2834,7 +2891,7 @@ BLIS_INLINE void aocl_daxpyv_dynamic
 			else
 				// Large memory-bandwidth-bound axpy: ramp to the full team
 				// instead of capping at 8 up to ~2.3M elements. Mirrors the
-				// COMSOL-validated Zen4 double curve; Zen5/6 knees pending a
+				// measured Zen4 double curve; Zen5/6 knees pending a
 				// per-SKU sweep. -1 => use all available threads.
 				*nt_ideal = -1;
 
@@ -2848,14 +2905,15 @@ BLIS_INLINE void aocl_daxpyv_dynamic
 				*nt_ideal = 4;
 			else if ( n_elem <= 300000 )
 				*nt_ideal = 8;
-			else if ( n_elem <= 600000 )
-				*nt_ideal = 16;
-			else if ( n_elem <= 1000000 )
-				*nt_ideal = 32;
+			// Residency-aware gate (see BLI_L1_VEC_FITS_LLC above): daxpyv
+			// touches two vectors (x, y); each is 8 B/elem for double. While a
+			// vector stays L3-resident under serial reuse, keep the 1-CCD
+			// (8-thread) choice; only ramp once it spills to DRAM.
+			else if ( BLI_L1_VEC_FITS_LLC( n_elem, 8 ) )
+				*nt_ideal = 8;
 			else
-				// Large memory-bandwidth-bound axpy: ramp to the full
-				// (socket-local) team instead of capping at 8. -1 => use all
-				// available threads. See dscalv note above.
+				// Large cold-DRAM axpy: ramp to the full (socket-local) team
+				// instead of capping at 8. -1 => use all available threads.
 				*nt_ideal = -1;
 
 			break;
@@ -3178,7 +3236,7 @@ BLIS_INLINE void aocl_dcopyv_dynamic
 			else
 				// Large memory-bandwidth-bound copy: ramp to the full team
 				// instead of capping at 8 up to ~2.3M elements. Mirrors the
-				// COMSOL-validated Zen4 double curve; Zen5/6 knees pending a
+				// measured Zen4 double curve; Zen5/6 knees pending a
 				// per-SKU sweep. -1 => use all available threads.
 				*nt_ideal = -1;
 			break;
@@ -3193,14 +3251,16 @@ BLIS_INLINE void aocl_dcopyv_dynamic
 				*nt_ideal = 4;
 			else if (n_elem <= 300000)
 				*nt_ideal = 8;
-			else if (n_elem <= 600000)
-				*nt_ideal = 16;
-			else if (n_elem <= 1000000)
-				*nt_ideal = 32;
+			// Residency-aware gate (see BLI_L1_VEC_FITS_LLC above): dcopyv
+			// touches two vectors (src, dst); each is 8 B/elem for double. While
+			// a vector stays L3-resident under serial reuse (reused
+			// 0.5-1.2M copies) keep the 1-CCD (8-thread) choice; only ramp
+			// once it spills to DRAM (cold ~1.3M streaming copies).
+			else if ( BLI_L1_VEC_FITS_LLC( n_elem, 8 ) )
+				*nt_ideal = 8;
 			else
-				// Large memory-bandwidth-bound copy: ramp to the full
-				// (socket-local) team instead of capping at 8. -1 => use all
-				// available threads. See dscalv note above.
+				// Large cold-DRAM copy: ramp to the full (socket-local) team
+				// instead of capping at 8. -1 => use all available threads.
 				*nt_ideal = -1;
 			break;
 
