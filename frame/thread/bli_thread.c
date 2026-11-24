@@ -53,6 +53,86 @@ extern bli_pthread_mutex_t global_rntm_mutex;
 // (The definition resides in bli_rntm.c.)
 extern BLIS_THREAD_LOCAL rntm_t tl_rntm;
 
+#if BLIS_OS_WINDOWS && defined(AOCL_DYNAMIC) && defined(BLIS_ENABLE_MULTITHREADING) && \
+    ( !defined(_WIN32_WINNT) || _WIN32_WINNT >= 0x0601 )
+#define BLIS_THREAD_OS_GROUP_CAP
+
+// Windows splits machines with more than 64 logical processors into processor
+// groups, and the OpenMP runtime can pack a team into the group of the thread
+// that creates it, oversubscribing that group when the team is larger.
+//
+// Read once by bli_thread_init(): the active processors in each group (no
+// groups recorded when there is only one) and, when the process is confined to
+// one group, the size of its affinity mask and which group that is.
+static dim_t thread_os_ngroups = 0;
+static dim_t thread_os_group_size[ 64 ];
+static dim_t thread_os_proc_cpus = 0;
+static dim_t thread_os_proc_group = 0;
+
+static void bli_thread_os_init( void )
+{
+	thread_os_ngroups   = 0;
+	thread_os_proc_cpus = 0;
+
+	const WORD ngroups = GetActiveProcessorGroupCount();
+	if ( ( ngroups <= 1 ) || ( ngroups > 64 ) )
+	{
+		return;
+	}
+
+	for ( WORD g = 0; g < ngroups; ++g )
+	{
+		thread_os_group_size[ g ] = ( dim_t )GetActiveProcessorCount( g );
+	}
+
+	// GetProcessAffinityMask() describes only the primary group, so use it only
+	// when the process is confined to one group. GetProcessGroupAffinity() fails
+	// with this one-element array when the process spans several groups.
+	USHORT    group_count = 1;
+	USHORT    group       = 0;
+	DWORD_PTR proc_mask   = 0;
+	DWORD_PTR sys_mask    = 0;
+	if ( ( GetProcessGroupAffinity( GetCurrentProcess(), &group_count, &group ) != 0 ) &&
+	     ( group_count == 1 ) &&
+	     ( GetProcessAffinityMask( GetCurrentProcess(), &proc_mask, &sys_mask ) != 0 ) &&
+	     ( proc_mask != 0 ) )
+	{
+		thread_os_proc_group = group;
+		for ( ; proc_mask != 0; proc_mask >>= 1 )
+		{
+			thread_os_proc_cpus += ( dim_t )( proc_mask & 1 );
+		}
+	}
+
+	thread_os_ngroups = ngroups;
+}
+
+// Largest team that fits the processor group the calling thread is in now, or
+// 0 for no limit. Looked up on every call since a thread can change groups.
+static dim_t bli_thread_os_max_team( void )
+{
+	if ( thread_os_ngroups == 0 )
+	{
+		return 0;
+	}
+
+	PROCESSOR_NUMBER pn;
+	GetCurrentProcessorNumberEx( &pn );
+	if ( pn.Group >= thread_os_ngroups )
+	{
+		return 0;
+	}
+
+	dim_t cap = thread_os_group_size[ pn.Group ];
+	if ( ( thread_os_proc_cpus > 0 ) && ( pn.Group == thread_os_proc_group ) &&
+	     ( thread_os_proc_cpus < cap ) )
+	{
+		cap = thread_os_proc_cpus;
+	}
+	return cap;
+}
+#endif
+
 // -----------------------------------------------------------------------------
 
 void bli_thread_init( void )
@@ -60,6 +140,10 @@ void bli_thread_init( void )
 	bli_thrcomm_init( 1, &BLIS_SINGLE_COMM );
 	bli_packm_thrinfo_init_single( &BLIS_PACKM_SINGLE_THREADED );
 	bli_l3_thrinfo_init_single( &BLIS_GEMM_SINGLE_THREADED );
+
+#ifdef BLIS_THREAD_OS_GROUP_CAP
+	bli_thread_os_init();
+#endif
 
 	// Read the BLIS environment variables and (optionally) OpenMP ICVs and
 	// use them to initialize the global runtime object.
@@ -2169,6 +2253,14 @@ void bli_thread_update_rntm_from_env
 	// - nt is -1 and the ways for each loop are -1.
 	// - nt is -1 and the ways for each loop are all set.
 	// - nt is set and the ways for each loop are -1.
+
+#ifdef BLIS_THREAD_OS_GROUP_CAP
+	const dim_t os_max_team = bli_thread_os_max_team();
+	if ( ( os_max_team > 0 ) && ( nt > os_max_team ) )
+	{
+		nt = os_max_team;
+	}
+#endif
 
 	// If nt is set (ie: not -1), then we know we will perform an automatic
 	// thread factorization (later, in bli_rntm.c).
