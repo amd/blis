@@ -5,7 +5,7 @@
    libraries.
 
    Copyright (C) 2014, The University of Texas at Austin
-   Copyright (C) 2018 - 2023, Advanced Micro Devices, Inc. All rights reserved.
+   Copyright (C) 2018 - 2026, Advanced Micro Devices, Inc. All rights reserved.
 
    Redistribution and use in source and binary forms, with or without
    modification, are permitted provided that the following conditions are
@@ -189,6 +189,8 @@ void bli_thrcomm_tree_barrier_free( barrier_t* barrier )
 
 void bli_thrcomm_barrier( dim_t t_id, thrcomm_t* comm )
 {
+	if ( comm == NULL ) return;
+
 	bli_thrcomm_tree_barrier( comm->barriers[t_id] );
 }
 

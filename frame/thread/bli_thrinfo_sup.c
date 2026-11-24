@@ -35,6 +35,39 @@
 
 #include "blis.h"
 
+static inline bool bli_skip_sup_comm_creation( rntm_t* rntm, bszid_t* bszid_par )
+{
+	// Skip creating communicators unless some pack node below bszid_par is shared by
+	// more than one thread. Return true if comm-creation can be safely skipped.
+
+	// If packing is disabled for both A and B, then we can
+	// skip the communicator creation. This keeps the previous semantics intact
+	if ( !bli_rntm_pack_a( rntm ) && !bli_rntm_pack_b( rntm ) ) return true;
+
+	// Note: it is not safe to directly use packa and packb at this stage
+	// since these are swapped for the TRANSPOSE cases and looking at
+	// these values from the RNTM can give wrong results. Thus,
+	// the safer way is to compute the number of threads that will
+	// be used for packing using bli_rntm_calc_num_threads_in()
+
+	// Start from the entry after bszid_par (its first child) and walk down to BLIS_KR
+	for ( bszid_t* bszid_cur = &bszid_par[1]; *bszid_cur != BLIS_KR; bszid_cur++ )
+	{
+		// A BLIS_NO_PART entry in bszid_cur[0] marks a packing node. If more
+		// than one thread works below it (node entry at bszid_cur[1],
+		// usually JR for pack-A and IC for pack-B), those threads pack
+		// and use the same buffer collaboratively, so they need a communicator
+		// to synchronize. Hence, comm creation cannot be skipped.
+		if ( *bszid_cur == BLIS_NO_PART && bli_rntm_calc_num_threads_in( &bszid_cur[1], rntm ) > 1 )
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+
 void bli_thrinfo_sup_grow
      (
        rntm_t*    rntm,
@@ -168,14 +201,13 @@ thrinfo_t* bli_thrinfo_sup_create_for_cntl
 	thrcomm_t*  static_comms[ BLIS_NUM_STATIC_COMMS ];
 	thrcomm_t** new_comms = NULL;
 	
-	const bool packa = bli_rntm_pack_a( rntm );
-	const bool packb = bli_rntm_pack_b( rntm );
 	dim_t parent_nt_in = 0;
+	bool skip_comm_creation = bli_skip_sup_comm_creation( rntm, bszid_par );
 
-	// thrinfo ocomm is not created when neither packa nor packb is
-	// enabled. Need to derive parent_nt_in without depending on ocomm in
+	// thrinfo ocomm is not created when skip_comm_creation is true
+	// Need to derive parent_nt_in without depending on ocomm in
 	// those cases.
-	if ( packa || packb )
+	if ( skip_comm_creation == false )
 	{	
 		parent_nt_in   = bli_thread_num_threads( thread_par );
 	}
@@ -210,11 +242,9 @@ thrinfo_t* bli_thrinfo_sup_create_for_cntl
 
 	thrinfo_t* thread_chl = NULL;
 
-	// The communicators are only used when either packa or packb is
-	// enabled. This means that the communicator creation along with the
-	// overhead from the barriers (required for synchronizing comm across
-	// threads) are not required when both packa and packb are disabled.
-	if ( packa || packb )
+	// Communicators are only needed when a pack node is shared by more than
+	// one thread; otherwise the creation and barrier overhead is avoided.
+	if ( skip_comm_creation == false )
 	{
 		// The parent's chief thread creates a temporary array of thrcomm_t
 		// pointers.
@@ -272,8 +302,7 @@ thrinfo_t* bli_thrinfo_sup_create_for_cntl
 	}
 	else
 	{
-		// No communicator is required in cases where neither packa nor
-		// packb is enabled.
+		// No communicator is required in this case
 		thread_chl = bli_thrinfo_create
 		(
 		  rntm,                        // rntm
