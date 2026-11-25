@@ -33,6 +33,7 @@
 */
 
 #include <gtest/gtest.h>
+#include <cmath>
 #include "level1/axpyv/test_axpyv.h"
 
 class daxpyvGeneric :
@@ -73,6 +74,13 @@ TEST_P( daxpyvGeneric, API )
         thresh = testinghelpers::getEpsilon<T>();
     else
         thresh = 2*testinghelpers::getEpsilon<T>();
+
+    // With incy == 0 every element of x is accumulated into the single
+    // element y[0], so rounding error grows with the number of updates (n)
+    // rather than being a per-element error. Rounding errors on random data
+    // grow roughly as sqrt(n), so scale the threshold accordingly.
+    if (incy == 0 && n > 1)
+        thresh *= std::sqrt(double(n));
 
     //----------------------------------------------------------
     //     Call generic test body using those parameters
@@ -200,3 +208,34 @@ INSTANTIATE_TEST_SUITE_P(
         ::axpyvGenericPrint<double>()
     );
 #endif
+
+// incy = 0: all updates accumulate into y[0]. Large sizes ensure the
+// multithreaded path would be chosen if it were not guarded (race check).
+INSTANTIATE_TEST_SUITE_P(
+        zeroIncY,
+        daxpyvGeneric,
+        ::testing::Combine(
+            ::testing::Values('n'),                                          // n: use x, c: use conj(x)
+            ::testing::Values(gtint_t(1), gtint_t(35), gtint_t(300000)),     // m size of vector
+            ::testing::Values(gtint_t(0), gtint_t(1), gtint_t(2)),           // stride size for x
+            ::testing::Values(gtint_t(0)),                                   // stride size for y
+            ::testing::Values(double(1.0), double(-1.0), double(4.1))        // alpha
+        ),
+        ::axpyvGenericPrint<double>()
+    );
+
+// incx = 0: x is a single repeated element, y is updated with unit and
+// non-unit strides. Checks that the kernels handle zero stride on x.
+INSTANTIATE_TEST_SUITE_P(
+        zeroIncX,
+        daxpyvGeneric,
+        ::testing::Combine(
+            ::testing::Values('n'),                                          // n: use x, c: use conj(x)
+            ::testing::Values(gtint_t(1), gtint_t(35), gtint_t(300000)),     // m size of vector
+            ::testing::Values(gtint_t(0)),                                   // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(2)),                       // stride size for y
+            ::testing::Values(double(1.0), double(-1.0), double(4.1))        // alpha
+        ),
+        ::axpyvGenericPrint<double>()
+    );
+

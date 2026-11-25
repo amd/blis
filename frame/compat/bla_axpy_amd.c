@@ -430,7 +430,9 @@ void daxpy_blis_impl
       &nt
     );
 
-    if (nt == 1)
+    // With incy == 0 every element of x accumulates into the same y
+    // location, so threading would race on y[0]. Run single threaded.
+    if (nt == 1 || incy0 == 0)
     {
         axpyv_ker_ptr
         (
@@ -442,7 +444,7 @@ void daxpy_blis_impl
           cntx
         );
 
-        AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, nt);
+        AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, 1);
         AOCL_DTL_TRACE_EXIT(AOCL_DTL_LEVEL_TRACE_1)
         return;
     }
@@ -783,7 +785,9 @@ void zaxpy_blis_impl
       &nt
     );
 
-    if (nt == 1)
+    // With incy == 0 every element of x accumulates into the same y
+    // location, so threading would race on y[0]. Run single threaded.
+    if (nt == 1 || incy0 == 0)
     {
         axpyv_ker_ptr
         (

@@ -394,7 +394,9 @@ void dcopy_blis_impl
 		If the number of optimum threads is 1, the OpenMP overhead
 		is avoided by calling the function directly
 	*/
-	if (nt == 1)
+	// With incy == 0 every element of x is written to the same y location,
+	// so threading would race on y[0]. Run single threaded.
+	if (nt == 1 || incy0 == 0)
 	{
 		copyv_ker_ptr
 		(
@@ -404,7 +406,7 @@ void dcopy_blis_impl
 			y0, incy0,
 			cntx
 		);
-		AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, nt);
+		AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, 1);
 		AOCL_DTL_TRACE_EXIT(AOCL_DTL_LEVEL_TRACE_1);
 		return;
 	}
@@ -616,7 +618,9 @@ void zcopy_blis_impl
 		If the number of optimum threads is 1, the OpenMP overhead
 		is avoided by calling the function directly
 	*/
-	if (nt == 1)
+	// With incy == 0 every element of x is written to the same y location,
+	// so threading would race on y[0]. Run single threaded.
+	if (nt == 1 || incy0 == 0)
 	{
 		copyv_ker_ptr
 		(
@@ -627,7 +631,7 @@ void zcopy_blis_impl
 			cntx
 		);
 
-		AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, nt);
+		AOCL_DTL_LOG_NUM_THREADS(AOCL_DTL_LEVEL_TRACE_1, 1);
 		AOCL_DTL_TRACE_EXIT(AOCL_DTL_LEVEL_TRACE_1);
 		return;
 	}

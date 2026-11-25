@@ -187,3 +187,32 @@ INSTANTIATE_TEST_SUITE_P(
         ),
         ::copyvGenericPrint()
     );
+
+// incy = 0: every element of x is written to y[0], so the expected result is
+// y[0] = x[n-1]. Large sizes ensure a multithreaded path would be exercised
+// (race check).
+INSTANTIATE_TEST_SUITE_P(
+        zeroIncY,
+        zcopyvGeneric,
+        ::testing::Combine(
+            ::testing::Values('n'),                                          // n: use x, c: use conj(x)
+            ::testing::Values(gtint_t(1), gtint_t(35), gtint_t(300000)),     // m size of vector
+            ::testing::Values(gtint_t(0), gtint_t(1), gtint_t(2)),           // stride size for x
+            ::testing::Values(gtint_t(0))                                    // stride size for y
+        ),
+        ::copyvGenericPrint()
+    );
+
+// incx = 0: x is a single repeated element copied into y with unit and
+// non-unit strides. Checks that the kernels handle zero stride on x.
+INSTANTIATE_TEST_SUITE_P(
+        zeroIncX,
+        zcopyvGeneric,
+        ::testing::Combine(
+            ::testing::Values('n'),                                          // n: use x, c: use conj(x)
+            ::testing::Values(gtint_t(1), gtint_t(35), gtint_t(300000)),     // m size of vector
+            ::testing::Values(gtint_t(0)),                                   // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(2))                        // stride size for y
+        ),
+        ::copyvGenericPrint()
+    );
