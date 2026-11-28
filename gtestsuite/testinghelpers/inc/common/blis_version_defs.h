@@ -38,8 +38,12 @@
    each release based on the previous plus new kernels added.
 */
 #ifdef AOCL_DEV
-    #define AOCL_53
+    #define AOCL_60
     #define K_bli_scopyv_zen5_asm bli_scopyv_zen5_asm
+#endif
+
+#ifdef AOCL_60
+    #define AOCL_53
 #endif
 
 #ifdef AOCL_53
