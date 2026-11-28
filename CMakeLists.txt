@@ -1218,10 +1218,6 @@ if(SECURITY_FLAGS_ENABLED)
         #   /GUARD:EHCONT    - EH Continuation Guard [CET support]
         #   /cetcompat       - CET shadow stack compatibility metadata
         set(SECURITY_LINK_FLAGS /GUARD:CF /GUARD:EHCONT /cetcompat)
-    elseif(WIN32)
-        message(WARNING "Security hardening flags requested, but /guard:cf, /guard:ehcont and /cetcompat require an MSVC-compatible compiler/linker. Skipping Windows security flags for this toolchain.")
-        set(CLANGFLAGS "")
-        set(CXXLANGFLAGS "")
     else()
         if( NOT (ENABLE_DEBUG STREQUAL "noopt") )
             set(CLANGFLAGS "-D_FORTIFY_SOURCE=2" "-fstack-protector-strong")
