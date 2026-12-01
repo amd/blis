@@ -144,7 +144,7 @@ void bli_nthreads_l1f
        dim_t*  nt_ideal
      );
 
-void bli_nthreads_l2
+BLIS_EXPORT_BLIS void bli_nthreads_l2
      (
        l2kr_t   ker_id,
        num_t    data_type,

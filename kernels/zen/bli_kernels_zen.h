@@ -198,6 +198,16 @@ GEMV_KER_PROT( double,  d, gemv_t_zen_int_16x1m )
 HER_KER_PROT( dcomplex, z,  her_zen_int_var1 )
 HER_KER_PROT( dcomplex, z,  her_zen_int_var2 )
 
+// trsv (intrinsics)
+TRSV_KER_PROT( float,    s, trsv_n_zen_int )
+TRSV_KER_PROT( double,   d, trsv_n_zen_int )
+TRSV_KER_PROT( scomplex, c, trsv_n_zen_int )
+TRSV_KER_PROT( dcomplex, z, trsv_n_zen_int )
+TRSV_KER_PROT( float,    s, trsv_t_zen_int )
+TRSV_KER_PROT( double,   d, trsv_t_zen_int )
+TRSV_KER_PROT( scomplex, c, trsv_t_zen_int )
+TRSV_KER_PROT( dcomplex, z, trsv_t_zen_int )
+
 // -- level-3 sup --------------------------------------------------------------
 // semmsup_rv
 

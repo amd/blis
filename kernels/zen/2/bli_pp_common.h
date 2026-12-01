@@ -32,6 +32,9 @@
 
 */
 
+#ifndef BLI_PP_COMMON_H
+#define BLI_PP_COMMON_H
+
 #include "immintrin.h"
 #include "blis.h"
 
@@ -64,13 +67,18 @@
 //   SIMD_SETZERO_P_s/d           — _mm*_setzero_ps/pd
 //   SIMD_SET1_P_s/d              — _mm*_set1_ps/pd
 //   SIMD_FMADD_P_s/d             — _mm*_fmadd_ps/pd
+//   SIMD_FNMADD_P_s/d            — _mm*_fnmadd_ps/pd  (c - a*b)
 //   SIMD_MUL_P_s/d               — _mm*_mul_ps/pd
 //   SIMD_FMADDSUB_P_s/d          — _mm*_fmaddsub_ps/pd
+//   SIMD_FMSUBADD_P_s/d          — _mm*_fmsubadd_ps/pd
 //   SIMD_PERMUTE_P_s/d           — _mm*_permute_ps/pd
 //   SIMD_MASKZ_LOADU_P_s/d(k,p) — masked zero-load
 //   SIMD_MASK_STOREU_P_s/d(p,k,v)— masked store
 //   SIMD_REDUCE_ADD_P_s/d(v)    — horizontal reduction to scalar
 //   SIMD_MASK_s / SIMD_MASK_d   — mask type
+//   SIMD_MASK_FIRST_N_s/d(n)    — SIMD_MASK_* value selecting the first n lanes
+//   SIMD_MLOADU_P_s/d(m,p)      — masked zero-load with a prebuilt SIMD_MASK_* value
+//   SIMD_MSTOREU_P_s/d(p,m,v)   — masked store with a prebuilt SIMD_MASK_* value
 //   ELEM_PER_REG_s/d/c/z         — elements per SIMD register
 // ============================================================
 // Convenience aliases: PASTECH(SIMD_VEC_, ch_s) expands to SIMD_VEC_s or SIMD_VEC_d
@@ -103,10 +111,14 @@
   #define SIMD_SET1_P_d        _mm512_set1_pd
   #define SIMD_FMADD_P_s       _mm512_fmadd_ps
   #define SIMD_FMADD_P_d       _mm512_fmadd_pd
+  #define SIMD_FNMADD_P_s      _mm512_fnmadd_ps
+  #define SIMD_FNMADD_P_d      _mm512_fnmadd_pd
   #define SIMD_MUL_P_s         _mm512_mul_ps
   #define SIMD_MUL_P_d         _mm512_mul_pd
   #define SIMD_FMADDSUB_P_s    _mm512_fmaddsub_ps
   #define SIMD_FMADDSUB_P_d    _mm512_fmaddsub_pd
+  #define SIMD_FMSUBADD_P_s    _mm512_fmsubadd_ps
+  #define SIMD_FMSUBADD_P_d    _mm512_fmsubadd_pd
   #define SIMD_PERMUTE_P_s     _mm512_permute_ps
   #define SIMD_PERMUTE_P_d     _mm512_permute_pd
 
@@ -120,6 +132,23 @@
 
   #define SIMD_REDUCE_ADD_P_s(v)           _mm512_reduce_add_ps(v)
   #define SIMD_REDUCE_ADD_P_d(v)           _mm512_reduce_add_pd(v)
+
+  // Build a low-lane prefix mask: lane i is active exactly when 0 <= i < n,
+  // where lane 0 addresses ptr[0]. Values n <= 0 select no lanes and values at
+  // or above the register width select every lane. Tail paths build this mask
+  // once and reuse it for each masked load/store; on AVX-512 it is the k-mask.
+  static inline __mmask16 pp512_first_n_mask_ps(dim_t n) {
+      return (n <= 0) ? (__mmask16)0 : (n >= 16) ? (__mmask16)0xFFFF : (__mmask16)((1u << n) - 1u);
+  }
+  static inline __mmask8 pp512_first_n_mask_pd(dim_t n) {
+      return (n <= 0) ? (__mmask8)0 : (n >= 8) ? (__mmask8)0xFF : (__mmask8)((1u << n) - 1u);
+  }
+  #define SIMD_MASK_FIRST_N_s(n)           pp512_first_n_mask_ps(n)
+  #define SIMD_MASK_FIRST_N_d(n)           pp512_first_n_mask_pd(n)
+  #define SIMD_MLOADU_P_s(m, ptr)          _mm512_maskz_loadu_ps(m, ptr)
+  #define SIMD_MLOADU_P_d(m, ptr)          _mm512_maskz_loadu_pd(m, ptr)
+  #define SIMD_MSTOREU_P_s(ptr, m, v)      _mm512_mask_storeu_ps(ptr, m, v)
+  #define SIMD_MSTOREU_P_d(ptr, m, v)      _mm512_mask_storeu_pd(ptr, m, v)
 
   // ELEM_PER_REG: elements of each type per ZMM register
   #define ELEM_PER_REG_s  16    // floats  per ZMM
@@ -143,10 +172,14 @@
   #define SIMD_SET1_P_d        _mm256_set1_pd
   #define SIMD_FMADD_P_s       _mm256_fmadd_ps
   #define SIMD_FMADD_P_d       _mm256_fmadd_pd
+  #define SIMD_FNMADD_P_s      _mm256_fnmadd_ps
+  #define SIMD_FNMADD_P_d      _mm256_fnmadd_pd
   #define SIMD_MUL_P_s         _mm256_mul_ps
   #define SIMD_MUL_P_d         _mm256_mul_pd
   #define SIMD_FMADDSUB_P_s    _mm256_fmaddsub_ps
   #define SIMD_FMADDSUB_P_d    _mm256_fmaddsub_pd
+  #define SIMD_FMSUBADD_P_s    _mm256_fmsubadd_ps
+  #define SIMD_FMSUBADD_P_d    _mm256_fmsubadd_pd
   #define SIMD_PERMUTE_P_s     _mm256_permute_ps
   #define SIMD_PERMUTE_P_d     _mm256_permute_pd
 
@@ -195,6 +228,26 @@
   }
   #define SIMD_REDUCE_ADD_P_s(v)           pp_avx2_reduce_add_ps(v)
   #define SIMD_REDUCE_ADD_P_d(v)           pp_avx2_reduce_add_pd(v)
+
+  // AVX2 representation of the same low-lane prefix mask: vector lane i is
+  // all-ones exactly when 0 <= i < n (lane 0 addresses ptr[0]). Values n <= 0
+  // select no lanes and values at or above the register width select all lanes.
+  // Building it once lets tail loops reuse it without converting a scalar
+  // bitmask for every masked load/store.
+  static inline __m256i pp256_first_n_mask_ps(dim_t n) {
+      const int nc = (n <= 0) ? 0 : (n >= 8) ? 8 : (int)n;
+      return _mm256_cmpgt_epi32(_mm256_set1_epi32(nc), _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
+  }
+  static inline __m256i pp256_first_n_mask_pd(dim_t n) {
+      const long long nc = (n <= 0) ? 0 : (n >= 4) ? 4 : (long long)n;
+      return _mm256_cmpgt_epi64(_mm256_set1_epi64x(nc), _mm256_setr_epi64x(0, 1, 2, 3));
+  }
+  #define SIMD_MASK_FIRST_N_s(n)           pp256_first_n_mask_ps(n)
+  #define SIMD_MASK_FIRST_N_d(n)           pp256_first_n_mask_pd(n)
+  #define SIMD_MLOADU_P_s(m, ptr)          _mm256_maskload_ps((ptr), (m))
+  #define SIMD_MLOADU_P_d(m, ptr)          _mm256_maskload_pd((ptr), (m))
+  #define SIMD_MSTOREU_P_s(ptr, m, v)      _mm256_maskstore_ps((ptr), (m), (v))
+  #define SIMD_MSTOREU_P_d(ptr, m, v)      _mm256_maskstore_pd((ptr), (m), (v))
 
   // ELEM_PER_REG: elements of each type per YMM register
   #define ELEM_PER_REG_s   8    // floats  per YMM
@@ -562,7 +615,7 @@
  *   PP_ILOOP_0 … PP_ILOOP_8 / PP_ILOOP_APPLY are never blue during an
  *   outer PP_LOOP pass, so the nesting works correctly.
  *
- * Range: N = 0 … 8  (max num_loads_per_MR = 8 for MR=64, d type: 64/8=8)
+ * Range: N = 0 … 24, covering every current nested kernel loop.
  */
 #define PP_ILOOP_0(ACT, A, B, M)
 #define PP_ILOOP_1(ACT, A, B, M)  ACT(A, B, M, 1)
@@ -604,6 +657,7 @@
  * leave the inner call unexpanded. PP_JLOOP uses the same semantics but a
  * different name so the preprocessor allows re-expansion.
  *   PP_JLOOP(N, ACT, A, B, M) -> ACT(A,B,M,1) ACT(A,B,M,2) ... ACT(A,B,M,N)
+ * Supports N = 0 .. 10, covering every current ASM register loop.
  */
 #define PP_JLOOP_0(ACT, A, B, M)
 #define PP_JLOOP_1(ACT, A, B, M)  ACT(A, B, M, 1)
@@ -1520,3 +1574,5 @@
 #define PP_DEC1_16   15
 
 // #endregion compile time loops
+
+#endif /* BLI_PP_COMMON_H */

@@ -35,6 +35,17 @@
 
 #include "blis.h"
 
+#if defined(BLIS_KERNELS_ZEN4)
+  #define TRSV_ZEN4_KER( ch ) PASTEMAC(ch,trsv_t_zen4_int)
+#else
+  #define TRSV_ZEN4_KER( ch ) PASTEMAC(ch,trsv_t_zen_int)
+#endif
+
+// Kernel for the running ISA tier (AVX-512: zen4, AVX2: zen), NULL otherwise.
+#define TRSV_ZEN_KER( ch ) \
+    ( bli_arch_isa_tier( bli_arch_query_id_internal() ) == BLIS_ISA_TIER_AVX512 ? TRSV_ZEN4_KER( ch ) : \
+      bli_arch_isa_tier( bli_arch_query_id_internal() ) == BLIS_ISA_TIER_AVX2   ? PASTEMAC(ch,trsv_t_zen_int) : NULL )
+
 #undef  GENTFUNC
 #define GENTFUNC( ctype, ch, varname ) \
 \
@@ -52,6 +63,15 @@ void PASTEMAC(ch,varname) \
 { \
     if(cntx == NULL) cntx = bli_gks_query_cntx(); \
     const num_t dt = PASTEMAC(ch,type); \
+\
+    /* The dot-form Zen kernel owns the full solve when rows of op(A) are
+       contiguous; otherwise continue through the general-stride path. */ \
+    PASTECH2(ch,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( ch ); \
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? cs_a : rs_a ) == 1 ) \
+    { \
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx ); \
+        return; \
+    } \
 \
     ctype*  one        = PASTEMAC(ch,1); \
     ctype*  minus_one  = PASTEMAC(ch,m1); \
@@ -271,6 +291,15 @@ void bli_dtrsv_unf_var1
     uplo_t  uploa_trans;
     conj_t  conja;
 
+    /* The dot-form Zen kernel owns the full solve when rows of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(d,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( d );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? cs_a : rs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
+
     /* x = alpha * x; */
     PASTEMAC2(d,scalv,BLIS_TAPI_EX_SUF)
     (
@@ -488,6 +517,15 @@ void bli_strsv_unf_var1
     inc_t   rs_at, cs_at;
     uplo_t  uploa_trans;
     conj_t  conja;
+
+    /* The dot-form Zen kernel owns the full solve when rows of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(s,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( s );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? cs_a : rs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
 
     /* x = alpha * x; */
     PASTEMAC2(s,scalv,BLIS_TAPI_EX_SUF)

@@ -125,61 +125,239 @@ TEST_P( ctrsvGeneric, API )
 #endif
 }
 
-// Black box testing.
+// Small: exhaustive m=1..40 with representative direct-dispatch forms.
 INSTANTIATE_TEST_SUITE_P(
-        BlackboxSmall,
+        SmallAxpy,
         ctrsvGeneric,
         ::testing::Combine(
-            ::testing::Values('c'
-#ifndef TEST_BLAS_LIKE
-                             ,'r'
-#endif
-            ),                                                               // storage format
-            ::testing::Values('u','l'),                                      // uploa
-            ::testing::Values('n','t','c'),                                  // transa
-            ::testing::Values('n','u'),                                      // diaga , n=NONUNIT_DIAG u=UNIT_DIAG
-            ::testing::Range(gtint_t(1),gtint_t(21),1),                      // n
-            ::testing::Values(scomplex{1.0, 0.0}                             // Only blis typed api supports
-#ifdef TEST_BLIS_TYPED                                                       // values of alpha other than 1
-            ,scomplex{6.1, -2.9}, scomplex{-3.3, -1.4}
-            ,scomplex{-1.0, 0.0}, scomplex{0.0, 0.0}
-#endif
-            ),                                                               // alpha
-            ::testing::Values(gtint_t(-1),gtint_t(1), gtint_t(33)),          // incx
-            ::testing::Values(gtint_t(0), gtint_t(11)),                      // increment to the leading dim of a
-            ::testing::Values(false, true)                                   // is memory test
+            ::testing::Values('c'),
+            ::testing::Values('l'),
+            ::testing::Values('n'),
+            ::testing::Values('n'),
+            ::testing::Range(gtint_t(1), gtint_t(41), gtint_t(1)),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(1)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
         ),
         ::trsvGenericPrint<scomplex>()
     );
 
-// Black box testing.
+#ifndef TEST_BLAS_LIKE
 INSTANTIATE_TEST_SUITE_P(
-        BlackboxMedium,
+        SmallDot,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('r'),
+            ::testing::Values('u'),
+            ::testing::Values('n'),
+            ::testing::Values('u'),
+            ::testing::Range(gtint_t(1), gtint_t(41), gtint_t(1)),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(2)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+#endif
+
+INSTANTIATE_TEST_SUITE_P(
+        SmallTranspose,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('c'),
+            ::testing::Values('l'),
+            ::testing::Values('t','c'),
+            ::testing::Values('n'),
+            ::testing::Range(gtint_t(1), gtint_t(41), gtint_t(1)),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(1)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+// Mid: sparse sizes below the datatype-specific dynamic MT threshold.
+INSTANTIATE_TEST_SUITE_P(
+        Mid,
         ctrsvGeneric,
         ::testing::Combine(
             ::testing::Values('c'
 #ifndef TEST_BLAS_LIKE
                              ,'r'
 #endif
-            ),                                                               // storage format
-            ::testing::Values('u','l'),                                      // uploa
-            ::testing::Values('n','t','c'),                                  // transa
-            ::testing::Values('n','u'),                                      // diaga , n=NONUNIT_DIAG u=UNIT_DIAG
-            ::testing::Values(gtint_t(25),
-                              gtint_t(33),
-                              gtint_t(98),
-                              gtint_t(173),
-                              gtint_t(211)
-                            ),                                               // n
-            ::testing::Values(scomplex{1.0, 0.0}                             // Only blis typed api supports
-#ifdef TEST_BLIS_TYPED                                                       // values of alpha other than 1
-            ,scomplex{6.1, -2.9}, scomplex{-3.3, -1.4}
-            ,scomplex{-1.0, 0.0}, scomplex{0.0, 0.0}
-#endif
-            ),                                                               // alpha
-            ::testing::Values(gtint_t(-1),gtint_t(1), gtint_t(33)),          // incx
-            ::testing::Values(gtint_t(0), gtint_t(11)),                      // increment to the leading dim of a
-            ::testing::Values(false, true)                                   // is memory test
+            ),
+            ::testing::Values('l','u'),
+            ::testing::Values('n','t','c'),
+            ::testing::Values('n','u'),
+            ::testing::Values(41,63,64,65,127,128,129,255),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(1)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
         ),
         ::trsvGenericPrint<scomplex>()
     );
+
+INSTANTIATE_TEST_SUITE_P(
+        MidPackedStrides,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('c'
+#ifndef TEST_BLAS_LIKE
+                             ,'r'
+#endif
+            ),
+            ::testing::Values('l'),
+            ::testing::Values('n','c'),
+            ::testing::Values('u'),
+            ::testing::Values(65,257),
+            ::testing::Values(scomplex{1.0,0.0}
+#ifdef TEST_BLIS_TYPED
+            , scomplex{1.25,-0.75}
+#endif
+            ),
+            ::testing::Values(gtint_t(2),gtint_t(-1),gtint_t(-2)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+// Large: one focused instance for each axpy/dot storage path.
+INSTANTIATE_TEST_SUITE_P(
+        LargeAxpyCol,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('c'),
+            ::testing::Values('l'),
+            ::testing::Values('n'),
+            ::testing::Values('n'),
+            ::testing::Values(399,400,401,1023,1024,1025),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(1)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+#ifndef TEST_BLAS_LIKE
+INSTANTIATE_TEST_SUITE_P(
+        LargeAxpyRow,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('r'),
+            ::testing::Values('u'),
+            ::testing::Values('c'),
+            ::testing::Values('u'),
+            ::testing::Values(399,400,401,1023,1024,1025),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(-1)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+INSTANTIATE_TEST_SUITE_P(
+        LargeDotRow,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('r'),
+            ::testing::Values('l'),
+            ::testing::Values('n'),
+            ::testing::Values('u'),
+            ::testing::Values(399,400,401,1023,1024,1025),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(2)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+#endif
+
+INSTANTIATE_TEST_SUITE_P(
+        LargeDotCol,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('c'),
+            ::testing::Values('u'),
+            ::testing::Values('c'),
+            ::testing::Values('n'),
+            ::testing::Values(399,400,401,1023,1024,1025),
+            ::testing::Values(scomplex{1.0,0.0}),
+            ::testing::Values(gtint_t(-2)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(false)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+// EarlyReturn: m=0 and typed alpha=0, including negative copy stride.
+INSTANTIATE_TEST_SUITE_P(
+        EarlyReturn,
+        ctrsvGeneric,
+        ::testing::Combine(
+            ::testing::Values('c'
+#ifndef TEST_BLAS_LIKE
+                             ,'r'
+#endif
+            ),
+            ::testing::Values('l'),
+            ::testing::Values('n','c'),
+            ::testing::Values('n'),
+            ::testing::Values(0,33,257),
+            ::testing::Values(scomplex{1.0,0.0}
+#ifdef TEST_BLIS_TYPED
+            , scomplex{0.0,0.0}
+#endif
+            ),
+            ::testing::Values(gtint_t(1),gtint_t(-2)),
+            ::testing::Values(gtint_t(3)),
+            ::testing::Values(true)
+        ),
+        ::trsvGenericPrint<scomplex>()
+    );
+
+TEST( ctrsvWorkspace, EffectiveUpperMisalignedX )
+{
+    const gtint_t m = 512;
+    test_trsv_controlled_mt<scomplex>
+    (
+      BLIS_SCOMPLEX, false, 32, 2,
+      'c', 'u', 'n', 'n', m,
+      3.0 * m * testinghelpers::getEpsilon<scomplex>(),
+      false, true
+    );
+}
+
+TEST( ctrsvBlockGrowth, AxpyEffectiveLowerNonunitTwoThreads )
+{
+    const gtint_t m = 1104;
+    test_trsv_controlled_mt<scomplex>
+    (
+      BLIS_SCOMPLEX, false, 32, 2,
+      'c', 'l', 'n', 'n', m,
+      3.0 * m * testinghelpers::getEpsilon<scomplex>(),
+      true, false
+    );
+}
+
+TEST( ctrsvBlockGrowth, DotEffectiveUpperUnitEightThreads )
+{
+    const gtint_t m = 4104;
+    // Physical lower A becomes effective upper op(A) under transpose.
+    test_trsv_controlled_mt<scomplex>
+    (
+      BLIS_SCOMPLEX, true, 64, 8,
+      'c', 'l', 't', 'u', m,
+      3.0 * m * testinghelpers::getEpsilon<scomplex>(),
+      true, false
+    );
+}

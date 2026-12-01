@@ -152,6 +152,16 @@ void bli_dgemv_t_zen4_int_8x8
        cntx_t* restrict cntx
       );
 
+// trsv (intrinsics)
+TRSV_KER_PROT( float,    s, trsv_n_zen4_int )
+TRSV_KER_PROT( double,   d, trsv_n_zen4_int )
+TRSV_KER_PROT( scomplex, c, trsv_n_zen4_int )
+TRSV_KER_PROT( dcomplex, z, trsv_n_zen4_int )
+TRSV_KER_PROT( float,    s, trsv_t_zen4_int )
+TRSV_KER_PROT( double,   d, trsv_t_zen4_int )
+TRSV_KER_PROT( scomplex, c, trsv_t_zen4_int )
+TRSV_KER_PROT( dcomplex, z, trsv_t_zen4_int )
+
 
 GEMMTRSM_UKR_PROT( double,   d, gemmtrsm_l_zen4_asm_16x14)
 GEMMTRSM_UKR_PROT( double,   d, gemmtrsm_u_zen4_asm_16x14)

@@ -4478,6 +4478,82 @@ BLIS_INLINE void aocl_cgemv_dynamic
 }
 
 /*
+    AOCL dynamic logic for TRSV (m x m triangular solve, m_elem == n_elem == m),
+    used by the blocked multithreaded solve of the Zen TRSV kernels
+    (kernels/zen/2/bli_trsv_impl.h). Tuned on zen5 with threads packed into
+    CCDs (8 cores and 32 MiB L3 each). The kernel currently enables this MT
+    path only on the AVX-512 architecture tier; AVX2 needs separate tuning.
+    Zen4 and Zen6 provisionally reuse the Zen5 thresholds pending tuning.
+
+    * Up to ~24 MiB of A (the m^2 / 2 element triangle) the solve is bound by
+      its chain of b x b diagonal-block solves and hand-offs, which are
+      cheapest between cores of one CCD: 1 to 8 threads by m, per type
+      (m_small[] below: the first m for 2, 4 and 8 threads).
+    * Beyond that each thread streams its own rows of A on every call, and the
+      thread count follows the L3 needed to keep A cache resident across
+      calls: 16 threads (2 CCDs) up to 40 MiB, 32 (4 CCDs) up to 80 MiB, and
+      all requested threads above (most of A then comes from DRAM and more
+      CCDs give more bandwidth).
+*/
+BLIS_INLINE void aocl_trsv_dynamic
+     (
+       arch_t       arch_id,
+       dim_t        m_elem,
+       siz_t        elem_size,
+       const dim_t* m_small,
+       dim_t*       nt_ideal
+     )
+{
+    const double tri_mib =
+        (double)m_elem * m_elem * elem_size / ( 2.0 * 1024.0 * 1024.0 );
+
+    switch ( arch_id )
+    {
+        case BLIS_ARCH_ZEN6:
+        case BLIS_ARCH_ZEN5:
+        case BLIS_ARCH_ZEN4:
+        // The ZEN/ZEN2/ZEN3 cases below are reserved for future AVX2 MT
+        // enablement; current TRSV MT kernels do not reach them.
+        case BLIS_ARCH_ZEN3:
+        case BLIS_ARCH_ZEN2:
+        case BLIS_ARCH_ZEN:
+
+            if      ( tri_mib >= 80 )         *nt_ideal = -1;
+            else if ( tri_mib >= 40 )         *nt_ideal = 32;
+            else if ( tri_mib >= 24 )         *nt_ideal = 16;
+            else if ( m_elem >= m_small[2] )  *nt_ideal = 8;
+            else if ( m_elem >= m_small[1] )  *nt_ideal = 4;
+            else if ( m_elem >= m_small[0] )  *nt_ideal = 2;
+            else                              *nt_ideal = 1;
+            break;
+
+        default:
+            *nt_ideal = -1;
+    }
+}
+
+BLIS_INLINE void aocl_strsv_dynamic( arch_t arch_id, dim_t m_elem, dim_t n_elem, trans_t variant, dim_t* nt_ideal )
+{
+    static const dim_t m_small[3] = { 512, 640, 1024 };
+    aocl_trsv_dynamic( arch_id, m_elem, sizeof( float ), m_small, nt_ideal );
+}
+BLIS_INLINE void aocl_dtrsv_dynamic( arch_t arch_id, dim_t m_elem, dim_t n_elem, trans_t variant, dim_t* nt_ideal )
+{
+    static const dim_t m_small[3] = { 400, 512, 640 };
+    aocl_trsv_dynamic( arch_id, m_elem, sizeof( double ), m_small, nt_ideal );
+}
+BLIS_INLINE void aocl_ctrsv_dynamic( arch_t arch_id, dim_t m_elem, dim_t n_elem, trans_t variant, dim_t* nt_ideal )
+{
+    static const dim_t m_small[3] = { 400, 400, 1024 };
+    aocl_trsv_dynamic( arch_id, m_elem, sizeof( scomplex ), m_small, nt_ideal );
+}
+BLIS_INLINE void aocl_ztrsv_dynamic( arch_t arch_id, dim_t m_elem, dim_t n_elem, trans_t variant, dim_t* nt_ideal )
+{
+    static const dim_t m_small[3] = { 320, 320, 512 };
+    aocl_trsv_dynamic( arch_id, m_elem, sizeof( dcomplex ), m_small, nt_ideal );
+}
+
+/*
     Functionality:
     --------------
 
@@ -4546,6 +4622,14 @@ void bli_nthreads_l2
 			{
 				aocl_dynamic_func_l2 = aocl_cgemv_dynamic;
 			}
+            break;
+
+        case BLIS_TRSV_KER:
+
+            if      ( data_type == BLIS_FLOAT )    aocl_dynamic_func_l2 = aocl_strsv_dynamic;
+            else if ( data_type == BLIS_DOUBLE )   aocl_dynamic_func_l2 = aocl_dtrsv_dynamic;
+            else if ( data_type == BLIS_SCOMPLEX ) aocl_dynamic_func_l2 = aocl_ctrsv_dynamic;
+            else if ( data_type == BLIS_DCOMPLEX ) aocl_dynamic_func_l2 = aocl_ztrsv_dynamic;
             break;
 
         default:
@@ -4627,4 +4711,5 @@ void bli_nthreads_l2
     *nt_ideal = nt_rntm;
 
 #endif
+
 }

@@ -119,10 +119,13 @@ INSTANTIATE_TEST_SUITE_P(
                               gtint_t(1),
                               gtint_t(15)
                             ),                                               // n
+            // Only BLIS_TYPED EVT omits alpha=0: BLIS zeroes x without reading
+            // A or x, while NaN/Inf references may propagate. BLAS/CBLAS TRSV
+            // expose no alpha parameter, so they never had an alpha=0 case.
             ::testing::Values(dcomplex{1.0, 0.0}
 #ifdef TEST_BLIS_TYPED
             ,dcomplex{6.1, -2.9}, dcomplex{-3.3, -1.4},
-             dcomplex{-1.0, 0.0}, dcomplex{0.0, 0.0}
+             dcomplex{-1.0, 0.0}
 #endif
             ),                                                               // alpha
             ::testing::Values(gtint_t(-2), gtint_t(-1),

@@ -35,6 +35,17 @@
 
 #include "blis.h"
 
+#if defined(BLIS_KERNELS_ZEN4)
+  #define TRSV_ZEN4_KER( ch ) PASTEMAC(ch,trsv_n_zen4_int)
+#else
+  #define TRSV_ZEN4_KER( ch ) PASTEMAC(ch,trsv_n_zen_int)
+#endif
+
+// Kernel for the running ISA tier (AVX-512: zen4, AVX2: zen), NULL otherwise.
+#define TRSV_ZEN_KER( ch ) \
+    ( bli_arch_isa_tier( bli_arch_query_id_internal() ) == BLIS_ISA_TIER_AVX512 ? TRSV_ZEN4_KER( ch ) : \
+      bli_arch_isa_tier( bli_arch_query_id_internal() ) == BLIS_ISA_TIER_AVX2   ? PASTEMAC(ch,trsv_n_zen_int) : NULL )
+
 #undef  GENTFUNC
 #define GENTFUNC( ctype, ch, varname ) \
 \
@@ -268,6 +279,15 @@ void bli_dtrsv_unf_var2
     // Hence we need to ensure that cntx is set here
     bli_init_once();
     if( cntx == NULL ) cntx = bli_gks_query_cntx();
+
+    /* The axpy-form Zen kernel owns the full solve when columns of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(d,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( d );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? rs_a : cs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
 
     /* x = alpha * x; */
     PASTEMAC2(d,scalv,BLIS_TAPI_EX_SUF)
@@ -513,6 +533,15 @@ void bli_strsv_unf_var2
     bli_init_once();
     if( cntx == NULL ) cntx = bli_gks_query_cntx();
 
+    /* The axpy-form Zen kernel owns the full solve when columns of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(s,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( s );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? rs_a : cs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
+
     /* x = alpha * x; */
     PASTEMAC2(s, scalv,BLIS_TAPI_EX_SUF)
     (
@@ -711,6 +740,15 @@ void bli_ztrsv_unf_var2
     // Hence we need to ensure that cntx is set here
     bli_init_once();
     if( cntx == NULL ) cntx = bli_gks_query_cntx();
+
+    /* The axpy-form Zen kernel owns the full solve when columns of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(z,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( z );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? rs_a : cs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
 
     /* x = alpha * x; */
     /* Avoid alpha scaling when alpha is one */
@@ -913,6 +951,15 @@ void bli_ctrsv_unf_var2
     // Hence we need to ensure that cntx is set here
     bli_init_once();
     if( cntx == NULL ) cntx = bli_gks_query_cntx();
+
+    /* The axpy-form Zen kernel owns the full solve when columns of op(A) are
+       contiguous; otherwise continue through the general-stride path. */
+    PASTECH2(c,trsv,_unb_ft) zen_ker = TRSV_ZEN_KER( c );
+    if ( zen_ker != NULL && ( bli_does_notrans( transa ) ? rs_a : cs_a ) == 1 )
+    {
+        zen_ker( uploa, transa, diaga, m, alpha, a, rs_a, cs_a, x, incx, cntx );
+        return;
+    }
 
     /* x = alpha * x; */
     PASTEMAC2(c, scalv,BLIS_TAPI_EX_SUF)
