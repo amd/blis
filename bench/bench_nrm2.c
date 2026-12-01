@@ -86,7 +86,7 @@ int main( int argc, char** argv )
       exit(1);
     }
     fin = fopen( argv[1], "r" );
-    if ( argc == 4 )
+    if ( argc > 3 )
     {
       n_repeats = atoi(argv[3]);
     }

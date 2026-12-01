@@ -941,90 +941,62 @@ void bli_snormfv_unb_var1
         return;
     }
 
-    float *x_buf = x;
-    inc_t incx_buf = incx;
+    dim_t simd_block_size = 1;
+    double acc_sum;
+
+    /*
+        Declaring a function pointer to point to the supported vectorized kernels.
+        Based on the arch_id support, the appropriate function is set to the function
+        pointer. Deployment happens post the switch cases. In case of adding any
+        AVX-512 kernel, the code for deployment remains the same.
+    */
+    void ( *snorm_fp )( bool, dim_t, float*, inc_t, float*, double*, cntx_t* ) = NULL;
+
+    // Optional kernel that replaces snorm_fp once each thread's share of the
+    // vector reaches long_len_thresh elements. Applied to Zen4 at the moment
+    void ( *snorm_long_fp )( bool, dim_t, float*, inc_t, float*, double*, cntx_t* ) = NULL;
+    dim_t long_len_thresh = 0;
 
     // Querying the architecture ID to deploy the appropriate kernel
     arch_t arch_id = bli_arch_query_id_internal();
+
     switch ( arch_id )
     {
         case BLIS_ARCH_ZEN6:
+#ifdef BLIS_KERNELS_ZEN4
+            snorm_fp = bli_snorm2fv_zen4_int_unb_var1;
+            simd_block_size = 8;
+            break;
+#endif
         case BLIS_ARCH_ZEN5:
+#ifdef BLIS_KERNELS_ZEN4
+            snorm_fp = bli_snorm2fv_zen4_int_unb_var1;
+            simd_block_size = 8;
+            break;
+#endif
         case BLIS_ARCH_ZEN4:
-        case BLIS_ARCH_ZEN3:
-        case BLIS_ARCH_ZEN2:
-        case BLIS_ARCH_ZEN:;
-#ifdef BLIS_KERNELS_ZEN
-            // Handling the kernel call in case of non-unit strides
-            if ( ( incx != 1 ) && ( incx != 0 ) )
-            {
-                // Memory pool declarations for packing vector X.
-                // Initialize mem pool buffer to NULL and size to 0.
-                // "buf" and "size" fields are assigned once memory
-                // is allocated from the pool in bli_pba_acquire_m().
-                // This will ensure bli_mem_is_alloc() will be passed on
-                // an allocated memory if created or a NULL.
-                mem_t   mem_buf_X = { 0 };
-                rntm_t  rntm_l;
-                // Initialize a local runtime with global settings if necessary. Note
-                // that in the case that a runtime is passed in, we make a local copy.
-                if ( rntm == NULL ) { bli_rntm_init_from_global( &rntm_l ); }
-                else                { rntm_l = *rntm; }
-
-                // In order to get the buffer from pool via rntm access to memory broker
-                // is needed. Following are initializations for rntm.
-                bli_rntm_set_num_threads_only( 1, &rntm_l );
-                bli_pba_rntm_set_pba( &rntm_l );
-
-                // Calculate the size required for "n" float elements in vector x.
-                size_t buffer_size = n * sizeof( float );
-
-                #ifdef BLIS_ENABLE_MEM_TRACING
-                    printf( "bli_snorm2fv_zen_int_unb_var1(): get mem pool block\n" );
-                #endif
-
-                // Acquire a Buffer(n*size(float)) from the memory broker
-                // and save the associated mem_t entry to mem_buf_X.
-                bli_pba_acquire_m
-                (
-                    &rntm_l,
-                    buffer_size,
-                    BLIS_BUFFER_FOR_B_PANEL,
-                    &mem_buf_X
-                );
-
-                // Continue packing X if buffer memory is allocated.
-                if ( bli_mem_is_alloc( &mem_buf_X ) )
-                {
-                    x_buf = bli_mem_buffer( &mem_buf_X );
-                    // Pack vector x with non-unit stride to a temp buffer x_buf with unit stride.
-                    for ( dim_t x_index = 0; x_index < n; x_index++ )
-                    {
-                        *( x_buf + x_index ) = *( x + ( x_index * incx ) );
-                    }
-                    incx_buf = 1;
-                }
-
-                bli_snorm2fv_zen_int_unb_var1( n, x_buf, incx_buf, norm, cntx );
-
-                if ( bli_mem_is_alloc( &mem_buf_X ) )
-                {
-                    #ifdef BLIS_ENABLE_MEM_TRACING
-                        printf( "bli_snorm2fv_zen_int_unb_var1(): releasing mem pool block\n" );
-                    #endif
-                    // Return the buffer to pool.
-                    bli_pba_release( &rntm_l , &mem_buf_X );
-                }
-            }
-            else
-            {
-                // Call the kernel with the unit-strided vector x
-                bli_snorm2fv_zen_int_unb_var1( n, x_buf, incx_buf, norm, cntx );
-            }
+#ifdef BLIS_KERNELS_ZEN4
+            // By default select the AVX2 kernel. Calls where each thread's share
+            // is at least long_len_thresh elements switch to AVX-512 (see below).
+            snorm_fp = bli_snorm2fv_zen_int_unb_var1;
+            simd_block_size = 4; // AVX2 block size
+            snorm_long_fp = bli_snorm2fv_zen4_int_unb_var1;
+            long_len_thresh = 20000000;
 
             break;
 #endif
+        case BLIS_ARCH_ZEN3:
+        case BLIS_ARCH_ZEN2:
+        case BLIS_ARCH_ZEN:
+#ifdef BLIS_KERNELS_ZEN
+            snorm_fp = bli_snorm2fv_zen_int_unb_var1;
+            simd_block_size = 4;
+            break;
+#endif
         default:;
+            // The following call to the kernel is
+            // single threaded in this case.
+
             float* zero       = bli_s0;
             float* one        = bli_s1;
             float  scale;
@@ -1039,8 +1011,8 @@ void bli_snormfv_unb_var1
             bli_ssumsqv_unb_var1
             (
                 n,
-                x_buf,
-                incx_buf,
+                x,
+                incx,
                 &scale,
                 &sumsq,
                 cntx,
@@ -1053,7 +1025,151 @@ void bli_snormfv_unb_var1
 
             // Store the final value to the output variable.
             bli_scopys( sqrt_sumsq, *norm );
+
+            return;
     }
+
+    // Invert the negative strides so that they can benefit from the
+    // same optimizations done for the positive stride cases
+    if ( incx < 0 )
+    {
+        x    = x + ( n - 1 ) * incx;
+        incx = -incx;
+    }
+
+#if defined( BLIS_ENABLE_OPENMP )
+    // Setting the ideal number of threads if support is enabled
+    dim_t nt_ideal = -1;
+#if defined( AOCL_DYNAMIC )
+    aocl_snormfv_dynamic
+    (
+        arch_id,
+        n,
+        &nt_ideal
+    );
+#endif
+
+    // fast non-multi threaded path
+    // When incx == 0, since the norm is based on only one element
+    // and when size is so small that multi-threading doesn't help
+    if ( incx == 0 || nt_ideal == 1 )
+    {
+        snorm_fp( true, n, x, incx, norm, &acc_sum, cntx);
+        return;
+    }
+
+    // Initialize a local runtime with global settings if necessary. Note
+    // that in the case that a runtime is passed in, we make a local copy.
+    rntm_t rntm_l;
+    if ( rntm == NULL ) { bli_rntm_init_from_global( &rntm_l ); }
+    else                { rntm_l = *rntm; }
+
+    // Variable to acquire threads from runtime
+    dim_t nt;
+    nt = bli_rntm_num_threads( &rntm_l );
+
+    // nt is less than 1 if BLIS was configured with default settings for parallelism
+    nt = ( nt < 1 )? 1 : nt;
+
+    if ( ( nt_ideal == -1 ) ||  ( nt_ideal > nt ) )
+    {
+        nt_ideal = nt;
+    }
+
+    // Use the AVX512 kernels if the vectors are long enough to overcome
+    // the double pumping issue on Zen4 (snorm_long_fp only defined on Zen4)
+    if ( snorm_long_fp != NULL && ( n / nt_ideal ) >= long_len_thresh )
+    {
+        snorm_fp = snorm_long_fp;
+        simd_block_size = 8;
+    }
+
+    if( nt_ideal == 1 )
+    {
+        snorm_fp( true, n, x, incx, norm, &acc_sum, cntx );
+        return;
+    }
+    else
+    {
+        // Multi-threaded case; per-thread partial sums of squares are kept
+        // on the stack up to 512 threads and on the heap beyond that.
+        double norm_thread_buffer[512];
+        double *norm_per_thread;
+
+        if ( nt_ideal > 512 )
+        {
+            err_t r_val;
+            norm_per_thread = bli_malloc_intl( nt_ideal * sizeof( double ), &r_val );
+
+            // Fall back to the single-threaded kernel if the allocation fails.
+            if ( norm_per_thread == NULL )
+            {
+                snorm_fp( true, n, x, incx, norm, &acc_sum, cntx );
+                return;
+            }
+        }
+        else
+        {
+            norm_per_thread = norm_thread_buffer;
+        }
+
+        // Initialize the accumulators to zero
+        for ( dim_t i = 0; i < nt_ideal;  i++)
+        {
+            norm_per_thread[i] = 0;
+        }
+
+        _Pragma("omp parallel num_threads(nt_ideal)")
+        {
+            dim_t n_threads = omp_get_num_threads();
+            dim_t thread_id = omp_get_thread_num();
+            float discard_norm; // used as a safe location in case the kernel writes here
+                                // In normal operation, this will not be written to and
+                                // will not be used in the parallel path
+
+            // Obtain the job-size and region for compute
+            dim_t job_per_thread, offset;
+
+            // Use the thread partition logic used in other NRM2 APIs
+            bli_normfv_thread_partition( n, n_threads, &offset, &job_per_thread, simd_block_size, incx, thread_id );
+            float *x_start = x + offset;
+
+            // Call to the kernel with the appropriate starting address
+            snorm_fp( false, job_per_thread, x_start, incx, &discard_norm, &norm_per_thread[thread_id], cntx );
+        }
+
+        // finally get the norm of all these values by making sure
+        // we dont do any additional rounding at this stage
+        double sumsq = 0.0;
+
+        for ( dim_t i = 0; i < nt_ideal; i++ )
+        {
+            sumsq += norm_per_thread[i];
+        }
+
+        // finally compute the norm
+        *norm = (float)sqrt( sumsq );
+
+        // Free the accumulator memory if it was allocated
+        if ( nt_ideal > 512 ) bli_free_intl ( norm_per_thread );
+
+        return;
+    }
+#else
+    // On single threaded code path just call the kernel directly
+    // The kernels handle non-unit strides internally so the
+    // vector is passed as is, without needing to do any packing
+
+    // If we meet the threshold requirements, set the AVX512 kernel
+    // on the Zen4 path (snorm_long_fp is only defined on Zen4)
+    if ( snorm_long_fp != NULL && n >= long_len_thresh )
+    {
+        snorm_fp = snorm_long_fp;
+    }
+
+    snorm_fp( true, n, x, incx, norm, &acc_sum, cntx );
+    return;
+#endif
 }
 
 void bli_dnormfv_unb_var1

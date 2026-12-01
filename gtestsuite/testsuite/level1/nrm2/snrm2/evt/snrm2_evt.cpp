@@ -4,7 +4,7 @@
    An object-based framework for developing high-performance BLAS-like
    libraries.
 
-   Copyright (C) 2023 - 2024, Advanced Micro Devices, Inc. All rights reserved.
+   Copyright (C) 2023 - 2026, Advanced Micro Devices, Inc. All rights reserved.
 
    Redistribution and use in source and binary forms, with or without
    modification, are permitted provided that the following conditions are
@@ -66,15 +66,8 @@ static float NaN = std::numeric_limits<float>::quiet_NaN();
 static float Inf = std::numeric_limits<float>::infinity();
 
 /**
- * Note: snrm2 scalar ONLY implementation is used, but we write the test
- * using values that worked for the vectorized path for the future.
- *
- * scnrm2 implementation is composed by two parts:
- * - vectorized path for n>=64
- *      - for-loop for multiples of 32 (F32)
- *      - for-loop for multiples of 24 (F24)
- *      - for-loop for multiples of 16 (F16)
- * - scalar path for n<64 (S)
+ * These cases check NaN and infinity handling in short vectors, vectorized
+ * blocks, and scalar tails where those paths apply.
 */
 
 // Test for scalar path.
@@ -178,3 +171,46 @@ INSTANTIATE_TEST_SUITE_P(
         ::nrm2EVTPrint<float>()
     );
 
+// Multithreaded extreme-value cases around the snrm2 single-thread cutoff.
+INSTANTIATE_TEST_SUITE_P(
+        EVT_MT_Unit_Tester,
+        snrm2EVT,
+        ::testing::Combine(
+            // m size of vector
+            ::testing::Values(gtint_t(26000),
+                              gtint_t(26001),
+                              gtint_t(26002),
+                              gtint_t(26003)),
+            // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(3)),
+            // i : index of x that has value iexval
+            ::testing::Values(1000),
+            // iexval
+            ::testing::Values(NaN, Inf, -Inf),
+            ::testing::Values(15000),
+            ::testing::Values(1.0, NaN, Inf, -Inf)
+        ),
+        ::nrm2EVTPrint<float>()
+    );
+
+// Instantiator for extreme values with AOCL_DYNAMIC enabled.
+INSTANTIATE_TEST_SUITE_P(
+        EVT_MT_AOCLDynamic,
+        snrm2EVT,
+        ::testing::Combine(
+            // m size of vector
+            ::testing::Values(gtint_t(2950000),
+                              gtint_t(2950001),
+                              gtint_t(2950002),
+                              gtint_t(2950003)),
+            // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(3)),
+            // i : index of x that has value iexval
+            ::testing::Values(1000000, 2000000),
+            // iexval
+            ::testing::Values(NaN, Inf),
+            ::testing::Values(1500000, 2500000),
+            ::testing::Values(-Inf, NaN)
+        ),
+        ::nrm2EVTPrint<float>()
+    );

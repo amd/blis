@@ -33,7 +33,33 @@
 */
 
 #include <gtest/gtest.h>
+#include <cmath>
+#include <cstddef>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 #include "level1/nrm2/test_nrm2.h"
+
+// Scalar reference callback for test_nrm2. This is used because we are more accurate
+// than the netlib reference, so compare the SNRM2 tests with this custom test instead
+static double scalar_snrm2_ref(gtint_t n, gtint_t incx, const std::vector<float>& x)
+{
+    if (n <= 0) return 0.0;
+
+    double sum = 0.0;
+    const std::ptrdiff_t stride = incx;
+    const float* start = x.data();
+    if (stride < 0)
+        start += (static_cast<std::ptrdiff_t>(n) - 1) * -stride;
+
+    for (gtint_t i = 0; i < n; ++i)
+    {
+        const double value = static_cast<double>(start[static_cast<std::ptrdiff_t>(i) * stride]);
+        sum += value * value;
+    }
+    return std::sqrt(sum);
+}
 
 class snrm2Generic :
         public ::testing::TestWithParam<std::tuple<gtint_t, gtint_t>> {};
@@ -68,7 +94,7 @@ TEST_P( snrm2Generic, API )
     {
 	vary_num_threads();
         //std::cout << "Inside 1diff parallel regions\n";
-        test_nrm2<T>( n, incx, thresh );
+        test_nrm2<T>(n, incx, thresh, scalar_snrm2_ref);
     }
 #elif OPENMP_NESTED_2
     #pragma omp parallel default(shared)
@@ -76,31 +102,24 @@ TEST_P( snrm2Generic, API )
     #pragma omp parallel default(shared)
     {
         //std::cout << "Inside 2 parallel regions\n";
-        test_nrm2<T>( n, incx, thresh );
+        test_nrm2<T>(n, incx, thresh, scalar_snrm2_ref);
     }
     }
 #elif OPENMP_NESTED_1
     #pragma omp parallel default(shared)
     {
         //std::cout << "Inside 1 parallel region\n";
-        test_nrm2<T>( n, incx, thresh );
+        test_nrm2<T>(n, incx, thresh, scalar_snrm2_ref);
     }
 #else
         //std::cout << "Not inside parallel region\n";
-        test_nrm2<T>( n, incx, thresh );
+        test_nrm2<T>(n, incx, thresh, scalar_snrm2_ref);
 #endif
 }
 
 /**
- * Note: snrm2 scalar ONLY implementation is used, but we write the test
- * using values that worked for the vectorized path for the future.
- *
- * scnrm2 implementation is composed by two parts:
- * - vectorized path for n>=64
- *      - for-loop for multiples of 32 (F32)
- *      - for-loop for multiples of 24 (F24)
- *      - for-loop for multiples of 16 (F16)
- * - scalar path for n<64 (S)
+ * The snrm2 API may use a scalar fallback or an architecture-specific
+ * vectorized kernel. The cases below cover short, full-vector, and fringe sizes.
 */
 INSTANTIATE_TEST_SUITE_P(
         AT,
@@ -125,6 +144,55 @@ INSTANTIATE_TEST_SUITE_P(
             , gtint_t(-1), gtint_t(-5)
 #endif
         )                                                                    // stride size for x
+        ),
+        ::nrm2GenericPrint()
+    );
+
+// Multithreading unit tester. These sizes reach the largest snrm2
+// single-thread cutoff and exercise nearby partition tails.
+INSTANTIATE_TEST_SUITE_P(
+        AT_MT_Unit_Tester,
+        snrm2Generic,
+        ::testing::Combine(
+            // m size of vector
+            ::testing::Values(gtint_t(26000),
+                              gtint_t(26001),
+                              gtint_t(26002),
+                              gtint_t(26003),
+                              gtint_t(52000),
+                              gtint_t(52001),
+                              gtint_t(52002),
+                              gtint_t(52003),
+                              gtint_t(78000),
+                              gtint_t(78001),
+                              gtint_t(78002),
+                              gtint_t(78003)),
+            // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(3)
+#ifndef TEST_BLIS_TYPED
+            , gtint_t(-1), gtint_t(-5)
+#endif
+        )
+        ),
+        ::nrm2GenericPrint()
+    );
+
+// Instantiator for the thread-setting logic when AOCL_DYNAMIC is enabled.
+INSTANTIATE_TEST_SUITE_P(
+        AT_MT_AOCLDynamic,
+        snrm2Generic,
+        ::testing::Combine(
+            // m size of vector
+            ::testing::Values(gtint_t(2950000),
+                              gtint_t(2950001),
+                              gtint_t(2950002),
+                              gtint_t(2950003)),
+            // stride size for x
+            ::testing::Values(gtint_t(1), gtint_t(3)
+#ifndef TEST_BLIS_TYPED
+            , gtint_t(-1), gtint_t(-5)
+#endif
+        )
         ),
         ::nrm2GenericPrint()
     );

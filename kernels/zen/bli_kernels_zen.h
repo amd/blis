@@ -538,9 +538,11 @@ bool bli_cntx_trsm_small_thresh_is_met_zen
 
 void bli_snorm2fv_zen_int_unb_var1
      (
+       bool is_sqrt_computed,
        dim_t    n,
        float*   x, inc_t incx,
        float* norm,
+       double *accumulated_sum,
        cntx_t*  cntx
      );
 

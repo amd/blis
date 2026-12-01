@@ -4,7 +4,7 @@
    An object-based framework for developing high-performance BLAS-like
    libraries.
 
-   Copyright (C) 2023 - 2025, Advanced Micro Devices, Inc. All rights reserved.
+   Copyright (C) 2023 - 2026, Advanced Micro Devices, Inc. All rights reserved.
 
    Redistribution and use in source and binary forms, with or without
    modification, are permitted provided that the following conditions are
@@ -42,7 +42,9 @@
 
 // Used for generic tests with random values in x.
 template<typename T>
-void test_nrm2( gtint_t n, gtint_t incx, double thresh )
+void test_nrm2(
+    gtint_t n, gtint_t incx, double thresh,
+    double (*custom_reference)(gtint_t, gtint_t, const std::vector<T>&) = nullptr )
 {
     // Get real type from T.
     using RT = typename testinghelpers::type_info<T>::real_type;
@@ -66,7 +68,18 @@ void test_nrm2( gtint_t n, gtint_t incx, double thresh )
     //----------------------------------------------------------
     //              Compute error.
     //----------------------------------------------------------
-    computediff<RT>( "norm", norm, norm_ref, thresh );
+    if (custom_reference != nullptr)
+    {
+        // In case we want to override the Gtests configured reference and use
+        // and alternative internally defined reference, we can pass the pointer
+        // to custom_reference
+        double scalar_norm = custom_reference(n, incx, x);
+        computediff<double>( "norm", static_cast<double>(norm), scalar_norm, thresh );
+    }
+    else
+    {
+        computediff<RT>( "norm", norm, norm_ref, thresh );
+    }
 }
 
 // Test body used for extreme value testing, where we want to test

@@ -476,6 +476,16 @@ void bli_dnorm2fv_zen4_int_unb_var1
        cntx_t*  cntx
      );
 
+void bli_snorm2fv_zen4_int_unb_var1
+    (
+       bool is_sqrt_computed,
+       dim_t    n,
+       float*   x, inc_t incx,
+       float* norm,
+       double *accumulated_sum,
+       cntx_t*  cntx
+    );
+
 void bli_cgemm_zen4_int_32x4_k1_nn
 (
     dim_t  m,

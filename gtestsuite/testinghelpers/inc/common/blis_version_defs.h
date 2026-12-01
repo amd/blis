@@ -124,6 +124,7 @@
     #define K_bli_samaxv_zen4_int bli_samaxv_zen4_int
     #define K_bli_daddv_zen4_int bli_daddv_zen4_int
     #define K_bli_dnorm2fv_zen4_int_unb_var1 bli_dnorm2fv_zen4_int_unb_var1
+    #define K_bli_snorm2fv_zen4_int_unb_var1 bli_snorm2fv_zen4_int_unb_var1
     #define K_bli_snorm2fv_zen_int_unb_var1 bli_snorm2fv_zen_int_unb_var1
     #define K_bli_scnorm2fv_zen_int_unb_var1 bli_scnorm2fv_zen_int_unb_var1
     #define K_bli_dznorm2fv_zen_int_unb_var1 bli_dznorm2fv_zen_int_unb_var1

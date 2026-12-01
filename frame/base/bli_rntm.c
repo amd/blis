@@ -3469,6 +3469,141 @@ void aocl_dnormfv_dynamic
 /*
     Functionality:
     --------------
+    This function decides the AOCL dynamic logic for L1 snormfv API based on the
+    architecture ID and size of the input variable.
+
+    Function signature
+    -------------------
+
+    This function takes the following input:
+
+    * 'arch_id' - Architecture ID of the system (copy of BLIS global arch id)
+    * 'n_elem' - Number of elements in the vector
+    * 'nt_ideal' - Ideal number of threads
+
+    Exception
+    ----------
+
+    1. For non-Zen architectures, return -1. The expectation is that this is handled
+       in the higher layer
+*/
+void aocl_snormfv_dynamic
+     (
+       arch_t arch_id,
+       dim_t  n_elem,
+       dim_t* nt_ideal
+     )
+{
+    /*
+        Pick the AOCL dynamic logic based on the
+        architecture ID
+    */
+    switch ( arch_id )
+    {
+        case BLIS_ARCH_ZEN6:
+
+            if ( n_elem < 26000 )
+                *nt_ideal = 1;
+            else if ( n_elem < 88000 )
+                *nt_ideal = 4;
+            else if ( n_elem < 265000 )
+                *nt_ideal = 8;
+            else if ( n_elem < 1500000 )
+                *nt_ideal = 16;
+            else if ( n_elem < 9500000 )
+                *nt_ideal = 32;
+            else if ( n_elem < 16500000 )
+                *nt_ideal = 64;
+            else if ( n_elem < 100000000 )
+                *nt_ideal = 128;
+            else
+                // For sizes in this range, AOCL dynamic does not make any change
+                *nt_ideal = -1;
+
+            break;
+
+        case BLIS_ARCH_ZEN5:
+
+            if ( n_elem < 16000 )
+                *nt_ideal = 1;
+            else if ( n_elem < 65000 )
+                *nt_ideal = 4;
+            else if ( n_elem < 1500000 )
+                *nt_ideal = 8;
+            else if ( n_elem < 3500000 )
+                *nt_ideal = 16;
+            else if ( n_elem < 9500000 )
+                *nt_ideal = 32;
+            else if ( n_elem < 55000000 )
+                *nt_ideal = 64;
+            else if ( n_elem < 100000000 )
+                *nt_ideal = 128;
+            else
+                // For sizes in this range, AOCL dynamic does not make any change
+                *nt_ideal = -1;
+
+            break;
+
+        case BLIS_ARCH_ZEN4:
+
+            if ( n_elem < 24000 )
+                *nt_ideal = 1;
+            else if ( n_elem < 42000 )
+                *nt_ideal = 4;
+            else if ( n_elem < 1500000 )
+                *nt_ideal = 8;
+            else if ( n_elem < 2500000 )
+                *nt_ideal = 16;
+            else if ( n_elem < 9500000 )
+                *nt_ideal = 32;
+            else if ( n_elem < 20000000 )
+                *nt_ideal = 64;
+            else if ( n_elem < 100000000 )
+                *nt_ideal = 96;
+            else
+                // For sizes in this range, AOCL dynamic does not make any change
+                *nt_ideal = -1;
+
+            break;
+
+        case BLIS_ARCH_ZEN3:
+        case BLIS_ARCH_ZEN2:
+        case BLIS_ARCH_ZEN:
+
+            if ( n_elem < 7000 )
+                *nt_ideal = 1;
+            else if ( n_elem < 125000 )
+                *nt_ideal = 4;
+            else if ( n_elem < 220000 )
+                *nt_ideal = 8;
+            else if ( n_elem < 1000000 )
+                *nt_ideal = 16;
+            else if ( n_elem < 5500000 )
+                *nt_ideal = 32;
+            else if ( n_elem < 25000000 )
+                *nt_ideal = 64;
+            else
+                // For sizes in this range, AOCL dynamic does not make any change
+                *nt_ideal = -1;
+
+            break;
+
+        default:
+            /*
+                Without this default condition, compiler will throw
+                a warning saying other conditions are not handled
+            */
+
+            /*
+                For other architectures, AOCL dynamic does not make any change
+            */
+            *nt_ideal = -1;
+    }
+}
+
+/*
+    Functionality:
+    --------------
     This function decides the AOCL dynamic logic for L1 znormfv API based on the
     architecture ID and size of the input variable.
 

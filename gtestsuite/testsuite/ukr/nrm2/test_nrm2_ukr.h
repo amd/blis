@@ -4,7 +4,7 @@
    An object-based framework for developing high-performance BLAS-like
    libraries.
 
-   Copyright (C) 2024, Advanced Micro Devices, Inc. All rights reserved.
+   Copyright (C) 2024 - 2026, Advanced Micro Devices, Inc. All rights reserved.
 
    Redistribution and use in source and binary forms, with or without
    modification, are permitted provided that the following conditions are
@@ -52,12 +52,26 @@ using nrm2_ker_ft = void (*)
                       cntx_t*  cntx
                     );
 
-// Function to test the ?norm2fv micro-kernels
-// The function is templatized based on the datatype of the input and output operands.
-// The first parameter(function pointer) uses these template parameters to take the appropriate type.
-template<typename T, typename RT>
-static void test_nrm2_ukr( nrm2_ker_ft<T, RT> ukr_fp, gtint_t n, gtint_t incx, double thresh,
-                        bool is_memory_test = false)
+// Function pointer type for the snorm2fv vectorized kernels. These take the
+// extra parameters used by the multi-threaded path :
+// is_sqrt_computed : true  - the kernel stores the norm in *norm
+//                    false - the kernel stores the sum of squares in *accumulated_sum
+typedef void (*snrm2_ker_ft)
+                    (
+                      bool     is_sqrt_computed,
+                      dim_t    n,
+                      float*   x, inc_t incx,
+                      float*   norm,
+                      double*  accumulated_sum,
+                      cntx_t*  cntx
+                    );
+
+// Common test body for the ?norm2fv micro-kernels.
+// ukr_call is a callable with the signature void( dim_t n, T* x, inc_t incx, RT* norm )
+// that invokes the kernel under test and stores the computed norm in *norm.
+template<typename T, typename RT, typename F>
+static void test_nrm2_ukr_body( F ukr_call, gtint_t n, gtint_t incx, double thresh,
+                                bool is_memory_test )
 {
     // Pointers to obtain the required memory.
     T *x;
@@ -82,7 +96,7 @@ static void test_nrm2_ukr( nrm2_ker_ft<T, RT> ukr_fp, gtint_t n, gtint_t incx, d
         // This call is made irrespective of is_memory_test.
         // This will check for out of bounds access with first redzone(if memory test is true)
         // Else, it will just call the ukr function.
-        ukr_fp( n, x, incx, &norm, NULL );
+        ukr_call( n, x, incx, &norm );
 
         if ( is_memory_test )
         {
@@ -93,7 +107,7 @@ static void test_nrm2_ukr( nrm2_ker_ft<T, RT> ukr_fp, gtint_t n, gtint_t incx, d
             memcpy( x, x_buffer.greenzone_1, size_x );
 
             norm = 0.0;
-            ukr_fp( n, x, incx, &norm, NULL );
+            ukr_call( n, x, incx, &norm );
         }
     }
     catch(const std::exception& e)
@@ -119,17 +133,43 @@ static void test_nrm2_ukr( nrm2_ker_ft<T, RT> ukr_fp, gtint_t n, gtint_t incx, d
 
 }
 
+// Function to test the ?norm2fv micro-kernels
+// The function is templatized based on the datatype of the input and output operands.
+// The first parameter(function pointer) uses these template parameters to take the appropriate type.
+template<typename T, typename RT>
+static void test_nrm2_ukr( nrm2_ker_ft<T, RT> ukr_fp, gtint_t n, gtint_t incx, double thresh,
+                        bool is_memory_test = false)
+{
+    auto ukr_call = [&]( dim_t n, T* x, inc_t incx, RT* norm )
+    {
+        ukr_fp( n, x, incx, norm, NULL );
+    };
+    test_nrm2_ukr_body<T, RT>( ukr_call, n, incx, thresh, is_memory_test );
+}
+
+// Function to test the norm-producing mode of the snorm2fv micro-kernels.
+static void test_snrm2_ukr( snrm2_ker_ft ukr_fp, gtint_t n, gtint_t incx, double thresh,
+                        bool is_memory_test = false)
+{
+    auto ukr_call = [&]( dim_t n, float* x, inc_t incx, float* norm )
+    {
+        ukr_fp( true, n, x, incx, norm, NULL, NULL );
+    };
+    test_nrm2_ukr_body<float, float>( ukr_call, n, incx, thresh, is_memory_test );
+}
+
 // Test-case logger : Used to print the test-case details based on parameters
 template <typename T, typename RT = typename testinghelpers::type_info<T>::real_type>
 class nrm2UKRPrint {
 public:
+    template <typename Param>
     std::string operator()(
-        testing::TestParamInfo<std::tuple<nrm2_ker_ft<T,RT>, gtint_t, gtint_t, bool>> str) const {
+        testing::TestParamInfo<Param> str) const {
         gtint_t n     = std::get<1>(str.param);
         gtint_t incx  = std::get<2>(str.param);
         bool is_memory_test = std::get<3>(str.param);
 
-        std::string str_name = "_n_" + std::to_string(n);
+        std::string str_name = "_n_" + testinghelpers::get_value_string(n);
         str_name += "_incx_" + testinghelpers::get_value_string(incx);
         str_name += ( is_memory_test ) ? "_mem_test_enabled" : "_mem_test_disabled";
         return str_name;
